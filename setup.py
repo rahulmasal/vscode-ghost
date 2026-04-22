@@ -21,14 +21,14 @@ with open(os.path.join("src", "__init__.py"), "r", encoding="utf-8") as f:
             break
 
 setup(
-    name="vscode-extension-resetter",
+    name="vscode-ghost",
     version=version,
     description="A tool to completely remove extension tracking in Visual Studio Code",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    author="Your Name",
-    author_email="your.email@example.com",
-    url="https://github.com/yourusername/vscode-extension-resetter",
+    author="rahulmasal",
+    author_email="rahulmasal@users.noreply.github.com",
+    url="https://github.com/rahulmasal/vscode-ghost",
     packages=find_packages(),
     install_requires=requirements,
     entry_points={

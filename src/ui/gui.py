@@ -12,22 +12,19 @@ import queue
 import logging
 from pathlib import Path
 
-from ..core.utils import (
-    get_platform,
-    get_extension_list,
-    list_backups,
-    logger
-)
+from ..core.utils import get_platform, get_extension_list, list_backups, logger
 from ..core.machine_id import (
     get_current_machine_id,
     reset_machine_id,
-    restore_machine_id
+    restore_machine_id,
 )
 from ..core.extension_data import (
     list_extension_data,
     reset_extension_data,
     restore_extension_data,
-    backup_extension_data
+    backup_extension_data,
+    list_trial_extensions,
+    clean_trial_data,
 )
 from ..core.storage_cleaner import (
     backup_global_storage,
@@ -35,7 +32,7 @@ from ..core.storage_cleaner import (
     backup_state_db,
     reset_state_db,
     restore_state_db,
-    clean_storage_json
+    clean_storage_json,
 )
 
 # Import platform-specific modules
@@ -46,10 +43,12 @@ elif get_platform() == "macos":
 else:  # linux
     from ..platforms.linux import clean_vscode_config, clean_dconf_settings
 
+
 class QueueHandler(logging.Handler):
     """
     A logging handler that puts logs into a queue.
     """
+
     def __init__(self, log_queue):
         super().__init__()
         self.log_queue = log_queue
@@ -57,13 +56,15 @@ class QueueHandler(logging.Handler):
     def emit(self, record):
         self.log_queue.put(record)
 
+
 class VSCodeResetterGUI:
     """
     Graphical user interface for VSCode Extension Resetter.
     """
+
     def __init__(self, root):
         self.root = root
-        self.root.title("VSCode Extension Resetter")
+        self.root.title("VSCode Ghost")
         self.root.geometry("950x750")
         self.root.minsize(950, 750)
 
@@ -82,16 +83,20 @@ class VSCodeResetterGUI:
         self.style.configure("TFrame", background="#f5f5f5")
         self.style.configure("TLabel", background="#f5f5f5", font=("Segoe UI", 10))
         self.style.configure("TButton", font=("Segoe UI", 10))
-        self.style.configure("TCheckbutton", background="#f5f5f5", font=("Segoe UI", 10))
+        self.style.configure(
+            "TCheckbutton", background="#f5f5f5", font=("Segoe UI", 10)
+        )
         self.style.configure("TNotebook", background="#f5f5f5", tabposition="n")
         self.style.configure("TNotebook.Tab", padding=[10, 5], font=("Segoe UI", 10))
         self.style.configure("TLabelframe", background="#f5f5f5", font=("Segoe UI", 10))
-        self.style.configure("TLabelframe.Label", background="#f5f5f5", font=("Segoe UI", 10, "bold"))
+        self.style.configure(
+            "TLabelframe.Label", background="#f5f5f5", font=("Segoe UI", 10, "bold")
+        )
 
         # Set up logging to GUI
         self.log_queue = queue.Queue()
         self.queue_handler = QueueHandler(self.log_queue)
-        formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+        formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
         self.queue_handler.setFormatter(formatter)
         logger.addHandler(self.queue_handler)
 
@@ -103,10 +108,15 @@ class VSCodeResetterGUI:
         header_frame = ttk.Frame(self.main_frame)
         header_frame.pack(fill=tk.X, pady=(0, 15))
 
-        title_label = ttk.Label(header_frame, text="VSCode Extension Resetter", font=("Segoe UI", 16, "bold"))
+        title_label = ttk.Label(
+            header_frame, text="VSCode Ghost", font=("Segoe UI", 16, "bold")
+        )
         title_label.pack(anchor=tk.W)
 
-        desc_label = ttk.Label(header_frame, text="Reset extension tracking data completely, even after uninstallation")
+        desc_label = ttk.Label(
+            header_frame,
+            text="Make extension tracking vanish — reset IDs, wipe data, clean trails",
+        )
         desc_label.pack(anchor=tk.W)
 
         # Create a PanedWindow to allow resizing between tabs and log
@@ -121,29 +131,37 @@ class VSCodeResetterGUI:
         self.info_tab = ttk.Frame(self.notebook, padding=10)
         self.machine_id_tab = ttk.Frame(self.notebook, padding=10)
         self.extensions_tab = ttk.Frame(self.notebook, padding=10)
+        self.trial_extensions_tab = ttk.Frame(self.notebook, padding=10)
         self.backup_restore_tab = ttk.Frame(self.notebook, padding=10)
         self.clean_all_tab = ttk.Frame(self.notebook, padding=10)
 
         self.notebook.add(self.info_tab, text="Info")
         self.notebook.add(self.machine_id_tab, text="Machine ID")
         self.notebook.add(self.extensions_tab, text="Extensions")
+        self.notebook.add(self.trial_extensions_tab, text="Trial Extensions")
         self.notebook.add(self.backup_restore_tab, text="Backup/Restore")
         self.notebook.add(self.clean_all_tab, text="Clean All")
 
         # Create the log frame in the bottom pane
         self.log_frame = ttk.LabelFrame(self.paned_window, text="Log")
-        self.paned_window.add(self.log_frame, weight=1)  # Weight of 1 ensures it gets at least some space
+        self.paned_window.add(
+            self.log_frame, weight=1
+        )  # Weight of 1 ensures it gets at least some space
 
         # Create log controls frame
         log_controls = ttk.Frame(self.log_frame)
         log_controls.pack(fill=tk.X, side=tk.BOTTOM, padx=5, pady=2)
 
         # Add clear logs button
-        clear_logs_button = ttk.Button(log_controls, text="Clear Logs", command=self.clear_logs)
+        clear_logs_button = ttk.Button(
+            log_controls, text="Clear Logs", command=self.clear_logs
+        )
         clear_logs_button.pack(side=tk.RIGHT)
 
         # Create the log text widget with a fixed minimum height
-        self.log_text = scrolledtext.ScrolledText(self.log_frame, height=6, font=("Consolas", 9))
+        self.log_text = scrolledtext.ScrolledText(
+            self.log_frame, height=6, font=("Consolas", 9)
+        )
         self.log_text.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
         self.log_text.config(background="#f8f8f8", foreground="#333333")
 
@@ -161,7 +179,9 @@ class VSCodeResetterGUI:
         status_frame = ttk.Frame(self.main_frame)
         status_frame.pack(fill=tk.X, pady=(5, 0))
 
-        status_label = ttk.Label(status_frame, text=f"Platform: {get_platform().capitalize()}")
+        status_label = ttk.Label(
+            status_frame, text=f"Platform: {get_platform().capitalize()}"
+        )
         status_label.pack(side=tk.LEFT)
 
         version_label = ttk.Label(status_frame, text="v0.2.0")
@@ -171,6 +191,7 @@ class VSCodeResetterGUI:
         self.init_info_tab()
         self.init_machine_id_tab()
         self.init_extensions_tab()
+        self.init_trial_extensions_tab()
         self.init_backup_restore_tab()
         self.init_clean_all_tab()
 
@@ -211,7 +232,9 @@ class VSCodeResetterGUI:
         self.info_text.pack(fill=tk.BOTH, expand=True)
 
         # Create the refresh button
-        refresh_button = ttk.Button(info_frame, text="Refresh", command=self.refresh_info)
+        refresh_button = ttk.Button(
+            info_frame, text="Refresh", command=self.refresh_info
+        )
         refresh_button.pack(pady=5)
 
         # Initial refresh
@@ -235,7 +258,9 @@ class VSCodeResetterGUI:
         self.info_text.insert(tk.END, f"Installed extensions: {len(extensions)}\n\n")
 
         extension_data = list_extension_data()
-        self.info_text.insert(tk.END, f"Extensions with data: {len(extension_data)}\n\n")
+        self.info_text.insert(
+            tk.END, f"Extensions with data: {len(extension_data)}\n\n"
+        )
 
         backups = list_backups()
         self.info_text.insert(tk.END, f"Available backups: {len(backups)}\n\n")
@@ -255,13 +280,13 @@ class VSCodeResetterGUI:
         info_text = ttk.Label(
             info_frame,
             text="The Machine ID is a unique identifier used by VSCode to track installations.\n"
-                 "Resetting it will make VSCode generate a new ID, which can help with:\n"
-                 "• Resetting extension trials\n"
-                 "• Preventing extension tracking\n"
-                 "• Resolving licensing issues with some extensions",
+            "Resetting it will make VSCode generate a new ID, which can help with:\n"
+            "• Resetting extension trials\n"
+            "• Preventing extension tracking\n"
+            "• Resolving licensing issues with some extensions",
             wraplength=600,
             justify=tk.LEFT,
-            padding=10
+            padding=10,
         )
         info_text.pack(fill=tk.X)
 
@@ -270,7 +295,12 @@ class VSCodeResetterGUI:
         current_id_label.pack(anchor=tk.W, pady=5)
 
         self.current_id_var = tk.StringVar()
-        current_id_entry = ttk.Entry(machine_id_frame, textvariable=self.current_id_var, width=50, state="readonly")
+        current_id_entry = ttk.Entry(
+            machine_id_frame,
+            textvariable=self.current_id_var,
+            width=50,
+            state="readonly",
+        )
         current_id_entry.pack(fill=tk.X, pady=5)
 
         # Create the backup checkbox
@@ -278,15 +308,13 @@ class VSCodeResetterGUI:
         backup_check = ttk.Checkbutton(
             machine_id_frame,
             text="Create backup before resetting (recommended)",
-            variable=self.backup_var
+            variable=self.backup_var,
         )
         backup_check.pack(anchor=tk.W, pady=5)
 
         # Create the reset button
         reset_button = ttk.Button(
-            machine_id_frame,
-            text="Reset Machine ID",
-            command=self.reset_machine_id
+            machine_id_frame, text="Reset Machine ID", command=self.reset_machine_id
         )
         reset_button.pack(pady=5)
 
@@ -310,7 +338,10 @@ class VSCodeResetterGUI:
             success, _backup_id, old_id, new_id = reset_machine_id(backup=backup)
 
             if success:
-                messagebox.showinfo("Success", f"Machine ID reset successfully!\nOld ID: {old_id or 'Not found'}\nNew ID: {new_id}")
+                messagebox.showinfo(
+                    "Success",
+                    f"Machine ID reset successfully!\nOld ID: {old_id or 'Not found'}\nNew ID: {new_id}",
+                )
                 self.refresh_machine_id()
                 self.refresh_info()
             else:
@@ -333,16 +364,16 @@ class VSCodeResetterGUI:
         info_text = ttk.Label(
             info_frame,
             text="Extensions store data in VSCode's global storage, including:\n"
-                 "• License information and activation status\n"
-                 "• Usage telemetry and tracking data\n"
-                 "• User preferences and settings\n\n"
-                 "Resetting an extension will remove all its stored data, which can help with:\n"
-                 "• Resolving extension issues\n"
-                 "• Resetting trial periods\n"
-                 "• Removing tracking information",
+            "• License information and activation status\n"
+            "• Usage telemetry and tracking data\n"
+            "• User preferences and settings\n\n"
+            "Resetting an extension will remove all its stored data, which can help with:\n"
+            "• Resolving extension issues\n"
+            "• Resetting trial periods\n"
+            "• Removing tracking information",
             wraplength=600,
             justify=tk.LEFT,
-            padding=10
+            padding=10,
         )
         info_text.pack(fill=tk.X)
 
@@ -355,7 +386,9 @@ class VSCodeResetterGUI:
         self.extensions_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Create the scrollbar
-        scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, command=self.extensions_listbox.yview)
+        scrollbar = ttk.Scrollbar(
+            list_frame, orient=tk.VERTICAL, command=self.extensions_listbox.yview
+        )
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.extensions_listbox.config(yscrollcommand=scrollbar.set)
 
@@ -368,23 +401,19 @@ class VSCodeResetterGUI:
         backup_check = ttk.Checkbutton(
             buttons_frame,
             text="Create backup before resetting (recommended)",
-            variable=self.ext_backup_var
+            variable=self.ext_backup_var,
         )
         backup_check.pack(side=tk.LEFT, padx=5)
 
         # Create the refresh button
         refresh_button = ttk.Button(
-            buttons_frame,
-            text="Refresh List",
-            command=self.refresh_extensions
+            buttons_frame, text="Refresh List", command=self.refresh_extensions
         )
         refresh_button.pack(side=tk.LEFT, padx=5)
 
         # Create the reset selected button
         reset_selected_button = ttk.Button(
-            buttons_frame,
-            text="Reset Selected",
-            command=self.reset_selected_extensions
+            buttons_frame, text="Reset Selected", command=self.reset_selected_extensions
         )
         reset_selected_button.pack(side=tk.LEFT, padx=5)
 
@@ -392,7 +421,7 @@ class VSCodeResetterGUI:
         reset_all_button = ttk.Button(
             buttons_frame,
             text="Reset All Extensions",
-            command=self.reset_all_extensions
+            command=self.reset_all_extensions,
         )
         reset_all_button.pack(side=tk.LEFT, padx=5)
 
@@ -421,7 +450,10 @@ class VSCodeResetterGUI:
         selected_extensions = [self.extensions_listbox.get(i) for i in selected_indices]
         backup = self.ext_backup_var.get()
 
-        if messagebox.askyesno("Confirm", f"Reset data for {len(selected_extensions)} selected extensions?"):
+        if messagebox.askyesno(
+            "Confirm", f"Reset data for {len(selected_extensions)} selected extensions?"
+        ):
+
             def task():
                 success_count = 0
                 for ext_id in selected_extensions:
@@ -429,7 +461,10 @@ class VSCodeResetterGUI:
                     if success:
                         success_count += 1
 
-                messagebox.showinfo("Success", f"Reset data for {success_count}/{len(selected_extensions)} extensions.")
+                messagebox.showinfo(
+                    "Success",
+                    f"Reset data for {success_count}/{len(selected_extensions)} extensions.",
+                )
                 self.refresh_extensions()
                 self.refresh_info()
 
@@ -446,7 +481,10 @@ class VSCodeResetterGUI:
 
         backup = self.ext_backup_var.get()
 
-        if messagebox.askyesno("Confirm", f"Reset data for all {len(extension_data)} extensions?"):
+        if messagebox.askyesno(
+            "Confirm", f"Reset data for all {len(extension_data)} extensions?"
+        ):
+
             def task():
                 if backup:
                     # Create a backup of all data
@@ -454,11 +492,195 @@ class VSCodeResetterGUI:
 
                 success_count = 0
                 for ext_id in extension_data:
-                    success, _ = reset_extension_data(ext_id, backup=False)  # Already backed up
+                    success, _ = reset_extension_data(
+                        ext_id, backup=False
+                    )  # Already backed up
                     if success:
                         success_count += 1
 
-                messagebox.showinfo("Success", f"Reset data for {success_count}/{len(extension_data)} extensions.")
+                messagebox.showinfo(
+                    "Success",
+                    f"Reset data for {success_count}/{len(extension_data)} extensions.",
+                )
+                self.refresh_extensions()
+                self.refresh_info()
+
+            threading.Thread(target=task).start()
+
+    def init_trial_extensions_tab(self):
+        """
+        Initialize the Trial Extensions tab.
+        """
+        # Create the trial extensions frame
+        trial_extensions_frame = ttk.Frame(self.trial_extensions_tab, padding=10)
+        trial_extensions_frame.pack(fill=tk.BOTH, expand=True)
+
+        # Create info section
+        info_frame = ttk.LabelFrame(
+            trial_extensions_frame, text="About Trial Extension Reset"
+        )
+        info_frame.pack(fill=tk.X, pady=(0, 10))
+
+        info_text = ttk.Label(
+            info_frame,
+            text="Trial and subscription extensions often store license information, usage counters, and activation data.\n"
+            "This enhanced cleaning removes trial/license data more thoroughly than standard extension reset:\n\n"
+            "• Standard extension data removal\n"
+            "• Trial/license key cleanup from storage.json\n"
+            "• Authentication token and cached credential removal\n"
+            "• Enhanced scanning for trial-related files and database entries\n\n"
+            "Note: Detection is based on file patterns and may not catch all trial extensions.",
+            wraplength=600,
+            justify=tk.LEFT,
+            padding=10,
+        )
+        info_text.pack(fill=tk.X)
+
+        # Create the trial extensions list frame
+        list_frame = ttk.LabelFrame(
+            trial_extensions_frame, text="Detected Trial Extensions"
+        )
+        list_frame.pack(fill=tk.BOTH, expand=True, pady=5)
+
+        # Create the trial extensions listbox
+        self.trial_extensions_listbox = tk.Listbox(list_frame, selectmode=tk.MULTIPLE)
+        self.trial_extensions_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        # Create the scrollbar
+        scrollbar = ttk.Scrollbar(
+            list_frame, orient=tk.VERTICAL, command=self.trial_extensions_listbox.yview
+        )
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.trial_extensions_listbox.config(yscrollcommand=scrollbar.set)
+
+        # Create the buttons frame
+        buttons_frame = ttk.Frame(trial_extensions_frame)
+        buttons_frame.pack(fill=tk.X, pady=5)
+
+        # Create the backup checkbox
+        self.trial_backup_var = tk.BooleanVar(value=True)
+        backup_check = ttk.Checkbutton(
+            buttons_frame,
+            text="Create backup before resetting (recommended)",
+            variable=self.trial_backup_var,
+        )
+        backup_check.pack(side=tk.LEFT, padx=5)
+
+        # Create the refresh button
+        refresh_button = ttk.Button(
+            buttons_frame, text="Scan for Trials", command=self.refresh_trial_extensions
+        )
+        refresh_button.pack(side=tk.LEFT, padx=5)
+
+        # Create the reset selected button
+        reset_selected_button = ttk.Button(
+            buttons_frame,
+            text="Reset Selected Trials",
+            command=self.reset_selected_trial_extensions,
+        )
+        reset_selected_button.pack(side=tk.LEFT, padx=5)
+
+        # Create the reset all button
+        reset_all_button = ttk.Button(
+            buttons_frame,
+            text="Reset All Trial Extensions",
+            command=self.reset_all_trial_extensions,
+        )
+        reset_all_button.pack(side=tk.LEFT, padx=5)
+
+        # Initial refresh
+        self.refresh_trial_extensions()
+
+    def refresh_trial_extensions(self):
+        """
+        Refresh the trial extensions list.
+        """
+        self.trial_extensions_listbox.delete(0, tk.END)
+
+        trial_extensions = list_trial_extensions()
+        if not trial_extensions:
+            self.trial_extensions_listbox.insert(tk.END, "No trial extensions detected")
+            self.trial_extensions_listbox.config(state=tk.DISABLED)
+        else:
+            self.trial_extensions_listbox.config(state=tk.NORMAL)
+            for ext_id, reason in trial_extensions:
+                display_text = f"{ext_id} - {reason}"
+                self.trial_extensions_listbox.insert(tk.END, display_text)
+
+    def reset_selected_trial_extensions(self):
+        """
+        Reset the selected trial extensions with enhanced cleaning.
+        """
+        selected_indices = self.trial_extensions_listbox.curselection()
+        if not selected_indices:
+            messagebox.showinfo("Info", "No trial extensions selected.")
+            return
+
+        selected_extensions = []
+        for i in selected_indices:
+            text = self.trial_extensions_listbox.get(i)
+            if text != "No trial extensions detected":
+                ext_id = text.split(" - ")[0]  # Extract extension ID from display text
+                selected_extensions.append(ext_id)
+
+        backup = self.trial_backup_var.get()
+
+        if messagebox.askyesno(
+            "Confirm",
+            f"Perform enhanced cleaning for {len(selected_extensions)} trial extensions?\n\nThis includes trial/license data removal beyond standard extension reset.",
+        ):
+
+            def task():
+                success_count = 0
+                for ext_id in selected_extensions:
+                    success, _ = clean_trial_data(ext_id, backup=backup)
+                    if success:
+                        success_count += 1
+
+                messagebox.showinfo(
+                    "Success",
+                    f"Enhanced cleaning completed for {success_count}/{len(selected_extensions)} trial extensions.",
+                )
+                self.refresh_trial_extensions()
+                self.refresh_extensions()
+                self.refresh_info()
+
+            threading.Thread(target=task).start()
+
+    def reset_all_trial_extensions(self):
+        """
+        Reset all trial extensions with enhanced cleaning.
+        """
+        trial_extensions = list_trial_extensions()
+        if not trial_extensions:
+            messagebox.showinfo("Info", "No trial extensions detected.")
+            return
+
+        backup = self.trial_backup_var.get()
+
+        if messagebox.askyesno(
+            "Confirm",
+            f"Perform enhanced cleaning for all {len(trial_extensions)} trial extensions?\n\nThis includes trial/license data removal beyond standard extension reset.",
+        ):
+
+            def task():
+                if backup:
+                    # Create a backup of all data first
+                    backup_global_storage()
+
+                success_count = 0
+                for ext_id, reason in trial_extensions:
+                    success, _ = clean_trial_data(
+                        ext_id, backup=False
+                    )  # Already backed up globally
+                    if success:
+                        success_count += 1
+
+                messagebox.showinfo(
+                    "Success",
+                    f"Enhanced cleaning completed for {success_count}/{len(trial_extensions)} trial extensions.",
+                )
+                self.refresh_trial_extensions()
                 self.refresh_extensions()
                 self.refresh_info()
 
@@ -479,14 +701,14 @@ class VSCodeResetterGUI:
         info_text = ttk.Label(
             info_frame,
             text="Backups save the current state of VSCode configuration, including:\n"
-                 "• Machine ID\n"
-                 "• Global storage data\n"
-                 "• State database\n"
-                 "• Extension data (optional)\n\n"
-                 "Creating backups before making changes allows you to restore VSCode to its previous state if needed.",
+            "• Machine ID\n"
+            "• Global storage data\n"
+            "• State database\n"
+            "• Extension data (optional)\n\n"
+            "Creating backups before making changes allows you to restore VSCode to its previous state if needed.",
             wraplength=600,
             justify=tk.LEFT,
-            padding=10
+            padding=10,
         )
         info_text.pack(fill=tk.X)
 
@@ -496,6 +718,7 @@ class VSCodeResetterGUI:
 
         # Get default backup location
         from ..core.utils import get_backup_dir
+
         default_location = str(get_backup_dir().parent)
 
         # Create location display
@@ -506,13 +729,13 @@ class VSCodeResetterGUI:
         location_label.pack(side=tk.LEFT, padx=(0, 5))
 
         self.backup_location_var = tk.StringVar(value=default_location)
-        location_entry = ttk.Entry(location_frame_inner, textvariable=self.backup_location_var, width=50)
+        location_entry = ttk.Entry(
+            location_frame_inner, textvariable=self.backup_location_var, width=50
+        )
         location_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
 
         browse_button = ttk.Button(
-            location_frame_inner,
-            text="Browse...",
-            command=self.browse_backup_location
+            location_frame_inner, text="Browse...", command=self.browse_backup_location
         )
         browse_button.pack(side=tk.LEFT, padx=5)
 
@@ -525,15 +748,13 @@ class VSCodeResetterGUI:
         include_extensions_check = ttk.Checkbutton(
             backup_frame,
             text="Include extension data (recommended, but increases backup size)",
-            variable=self.include_extensions_var
+            variable=self.include_extensions_var,
         )
         include_extensions_check.pack(anchor=tk.W, pady=5)
 
         # Create the backup button
         backup_button = ttk.Button(
-            backup_frame,
-            text="Create New Backup",
-            command=self.create_backup
+            backup_frame, text="Create New Backup", command=self.create_backup
         )
         backup_button.pack(pady=5)
 
@@ -549,7 +770,9 @@ class VSCodeResetterGUI:
         self.backups_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Create the scrollbar
-        scrollbar = ttk.Scrollbar(listbox_frame, orient=tk.VERTICAL, command=self.backups_listbox.yview)
+        scrollbar = ttk.Scrollbar(
+            listbox_frame, orient=tk.VERTICAL, command=self.backups_listbox.yview
+        )
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.backups_listbox.config(yscrollcommand=scrollbar.set)
 
@@ -559,25 +782,19 @@ class VSCodeResetterGUI:
 
         # Create the refresh button
         refresh_button = ttk.Button(
-            buttons_frame,
-            text="Refresh List",
-            command=self.refresh_backups
+            buttons_frame, text="Refresh List", command=self.refresh_backups
         )
         refresh_button.pack(side=tk.LEFT, padx=5)
 
         # Create the restore button
         restore_button = ttk.Button(
-            buttons_frame,
-            text="Restore Selected Backup",
-            command=self.restore_backup
+            buttons_frame, text="Restore Selected Backup", command=self.restore_backup
         )
         restore_button.pack(side=tk.LEFT, padx=5)
 
         # Create the browse for backup button
         browse_restore_button = ttk.Button(
-            buttons_frame,
-            text="Browse for Backup...",
-            command=self.browse_for_backup
+            buttons_frame, text="Browse for Backup...", command=self.browse_for_backup
         )
         browse_restore_button.pack(side=tk.LEFT, padx=5)
 
@@ -591,11 +808,14 @@ class VSCodeResetterGUI:
         from tkinter import filedialog
 
         current_dir = self.backup_location_var.get()
-        new_dir = filedialog.askdirectory(initialdir=current_dir, title="Select Backup Location")
+        new_dir = filedialog.askdirectory(
+            initialdir=current_dir, title="Select Backup Location"
+        )
 
         if new_dir:  # User selected a directory
             self.backup_location_var.set(new_dir)
             from ..core.utils import set_backup_dir
+
             set_backup_dir(new_dir)
             self.refresh_backups()
             logger.info(f"Backup location changed to: {new_dir}")
@@ -607,36 +827,48 @@ class VSCodeResetterGUI:
         from tkinter import filedialog
 
         current_dir = self.backup_location_var.get()
-        backup_dir = filedialog.askdirectory(initialdir=current_dir, title="Select Backup Directory")
+        backup_dir = filedialog.askdirectory(
+            initialdir=current_dir, title="Select Backup Directory"
+        )
 
         if backup_dir:  # User selected a directory
             # Check if this is a valid backup directory
             backup_path = Path(backup_dir)
-            if (backup_path.name == "vscode_resetter_backups" or
-                backup_path.parent.name == "vscode_resetter_backups" or
-                backup_path.name == "resetter_backups" or
-                "backup_" in backup_path.name):
+            if (
+                backup_path.name == "vscode_resetter_backups"
+                or backup_path.parent.name == "vscode_resetter_backups"
+                or backup_path.name == "resetter_backups"
+                or "backup_" in backup_path.name
+            ):
 
                 # If user selected the parent directory, use it
-                if backup_path.name == "vscode_resetter_backups" or backup_path.name == "resetter_backups":
+                if (
+                    backup_path.name == "vscode_resetter_backups"
+                    or backup_path.name == "resetter_backups"
+                ):
                     self.backup_location_var.set(str(backup_path.parent))
                     from ..core.utils import set_backup_dir
+
                     set_backup_dir(str(backup_path.parent))
                 # If user selected a specific backup, use its parent
                 elif "backup_" in backup_path.name:
                     self.backup_location_var.set(str(backup_path.parent))
                     from ..core.utils import set_backup_dir
+
                     set_backup_dir(str(backup_path.parent.parent))
                 else:
                     self.backup_location_var.set(str(backup_path))
                     from ..core.utils import set_backup_dir
+
                     set_backup_dir(str(backup_path))
 
                 self.refresh_backups()
                 logger.info(f"Browsing backups from: {backup_dir}")
             else:
-                messagebox.showwarning("Invalid Backup Directory",
-                                      "The selected directory does not appear to be a valid backup location.")
+                messagebox.showwarning(
+                    "Invalid Backup Directory",
+                    "The selected directory does not appear to be a valid backup location.",
+                )
 
     def refresh_backups(self):
         """
@@ -672,9 +904,11 @@ class VSCodeResetterGUI:
 
             # Backup machine ID
             from ..core.utils import get_machine_id_path
+
             machine_id_path = get_machine_id_path()
             if machine_id_path.exists():
                 from ..core.utils import backup_file
+
                 backup_file(machine_id_path, backup_id, custom_dir)
 
             # Backup global storage
@@ -690,7 +924,10 @@ class VSCodeResetterGUI:
                     backup_extension_data(ext_id, backup_id)
 
             backup_path = Path(custom_dir) / "vscode_resetter_backups" / backup_id
-            messagebox.showinfo("Success", f"Backup created with ID: {backup_id}\nLocation: {backup_path}")
+            messagebox.showinfo(
+                "Success",
+                f"Backup created with ID: {backup_id}\nLocation: {backup_path}",
+            )
             self.refresh_backups()
             self.refresh_info()
 
@@ -712,9 +949,11 @@ class VSCodeResetterGUI:
         custom_dir = self.backup_location_var.get()
 
         if messagebox.askyesno("Confirm", f"Restore from backup {backup_id}?"):
+
             def task():
                 # Set the backup directory for restoration
                 from ..core.utils import set_backup_dir
+
                 set_backup_dir(custom_dir)
 
                 # Restore machine ID
@@ -725,13 +964,18 @@ class VSCodeResetterGUI:
 
                 # Restore extension data
                 from ..core.utils import get_backup_dir
+
                 backup_dir = get_backup_dir() / backup_id / "extensions"
                 if backup_dir.exists():
-                    extension_data = [d.name for d in backup_dir.iterdir() if d.is_dir()]
+                    extension_data = [
+                        d.name for d in backup_dir.iterdir() if d.is_dir()
+                    ]
                     for ext_id in extension_data:
                         restore_extension_data(ext_id, backup_id)
 
-                messagebox.showinfo("Success", f"Restore from backup {backup_id} completed.")
+                messagebox.showinfo(
+                    "Success", f"Restore from backup {backup_id} completed."
+                )
                 self.refresh_machine_id()
                 self.refresh_extensions()
                 self.refresh_info()
@@ -747,13 +991,21 @@ class VSCodeResetterGUI:
         clean_all_frame.pack(fill=tk.BOTH, expand=True)
 
         # Create the warning label
-        warning_label = ttk.Label(clean_all_frame, text="Warning: This will clean all VSCode tracking data!", foreground="red")
+        warning_label = ttk.Label(
+            clean_all_frame,
+            text="Warning: This will clean all VSCode tracking data!",
+            foreground="red",
+        )
         warning_label.pack(pady=5)
 
         # Create the description text
-        description_text = scrolledtext.ScrolledText(clean_all_frame, height=10, width=50)
+        description_text = scrolledtext.ScrolledText(
+            clean_all_frame, height=10, width=50
+        )
         description_text.pack(fill=tk.BOTH, expand=True, pady=5)
-        description_text.insert(tk.END, "This will clean all VSCode tracking data, including:\n\n")
+        description_text.insert(
+            tk.END, "This will clean all VSCode tracking data, including:\n\n"
+        )
         description_text.insert(tk.END, "- Machine ID\n")
         description_text.insert(tk.END, "- Extension data\n")
         description_text.insert(tk.END, "- Global storage\n")
@@ -773,11 +1025,17 @@ class VSCodeResetterGUI:
 
         # Create the backup checkbox
         self.clean_backup_var = tk.BooleanVar(value=True)
-        backup_check = ttk.Checkbutton(clean_all_frame, text="Create backup before cleaning", variable=self.clean_backup_var)
+        backup_check = ttk.Checkbutton(
+            clean_all_frame,
+            text="Create backup before cleaning",
+            variable=self.clean_backup_var,
+        )
         backup_check.pack(anchor=tk.W, pady=5)
 
         # Create the clean button
-        clean_button = ttk.Button(clean_all_frame, text="Clean All", command=self.clean_all)
+        clean_button = ttk.Button(
+            clean_all_frame, text="Clean All", command=self.clean_all
+        )
         clean_button.pack(pady=5)
 
     def clean_all(self):
@@ -787,7 +1045,10 @@ class VSCodeResetterGUI:
         backup = self.clean_backup_var.get()
         custom_dir = self.backup_location_var.get()
 
-        if messagebox.askyesno("Confirm", "Are you sure you want to clean all VSCode tracking data?"):
+        if messagebox.askyesno(
+            "Confirm", "Are you sure you want to clean all VSCode tracking data?"
+        ):
+
             def task():
                 if backup:
                     from ..core.utils import create_backup_id, set_backup_dir
@@ -799,9 +1060,11 @@ class VSCodeResetterGUI:
 
                     # Backup machine ID
                     from ..core.utils import get_machine_id_path
+
                     machine_id_path = get_machine_id_path()
                     if machine_id_path.exists():
                         from ..core.utils import backup_file
+
                         backup_file(machine_id_path, backup_id, custom_dir)
 
                     # Backup global storage
@@ -811,7 +1074,9 @@ class VSCodeResetterGUI:
                     backup_state_db(backup_id)
 
                     # Log backup location
-                    backup_path = Path(custom_dir) / "vscode_resetter_backups" / backup_id
+                    backup_path = (
+                        Path(custom_dir) / "vscode_resetter_backups" / backup_id
+                    )
                     logger.info(f"Created backup before cleaning: {backup_path}")
 
                 # Reset machine ID
@@ -845,6 +1110,7 @@ class VSCodeResetterGUI:
 
             threading.Thread(target=task).start()
 
+
 def main():
     """
     Entry point for the GUI.
@@ -853,6 +1119,7 @@ def main():
     # Create the application instance and keep a reference to prevent garbage collection
     _app = VSCodeResetterGUI(root)
     root.mainloop()
+
 
 if __name__ == "__main__":
     main()

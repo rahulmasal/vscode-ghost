@@ -19,13 +19,12 @@ VSCODE_INSIDERS = "Code - Insiders"
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.StreamHandler(sys.stdout)
-    ]
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)],
 )
 
 logger = logging.getLogger("vscode_resetter")
+
 
 def get_platform():
     """
@@ -41,6 +40,7 @@ def get_platform():
         return "windows"
     else:
         return "linux"
+
 
 def get_vscode_path(use_insiders=False):
     """
@@ -64,6 +64,7 @@ def get_vscode_path(use_insiders=False):
     else:  # linux
         return home / ".config" / code_dir
 
+
 def get_machine_id_path():
     """
     Get the path to the VSCode machine ID file.
@@ -72,6 +73,7 @@ def get_machine_id_path():
         Path: Path to the machine ID file
     """
     return get_vscode_path() / "machineId"
+
 
 def get_extensions_path():
     """
@@ -82,8 +84,10 @@ def get_extensions_path():
     """
     return get_vscode_path() / "User" / "globalStorage"
 
+
 # Default backup location
 DEFAULT_BACKUP_DIR = None
+
 
 def set_backup_dir(path=None):
     """
@@ -106,6 +110,7 @@ def set_backup_dir(path=None):
     DEFAULT_BACKUP_DIR = backup_dir
     return backup_dir
 
+
 def get_backup_dir():
     """
     Get the directory for storing backups.
@@ -120,6 +125,7 @@ def get_backup_dir():
 
     return DEFAULT_BACKUP_DIR
 
+
 def create_backup_id():
     """
     Create a unique backup ID based on the current timestamp.
@@ -129,6 +135,7 @@ def create_backup_id():
     """
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     return f"backup_{timestamp}"
+
 
 def backup_file(file_path, backup_id=None, custom_dir=None):
     """
@@ -160,7 +167,8 @@ def backup_file(file_path, backup_id=None, custom_dir=None):
 
     # Create relative path structure in backup
     try:
-        rel_path = file_path.relative_to(get_vscode_path()) if file_path.is_relative_to(get_vscode_path()) else Path(file_path.name)
+        vscode_path = get_vscode_path()
+        rel_path = file_path.relative_to(vscode_path)
     except ValueError:
         # If the file is not relative to VSCode path, just use the filename
         rel_path = Path(file_path.name)
@@ -177,6 +185,7 @@ def backup_file(file_path, backup_id=None, custom_dir=None):
     except Exception as e:
         logger.error(f"Failed to backup {file_path}: {e}")
         return None, None
+
 
 def restore_file(backup_path, original_path):
     """
@@ -204,6 +213,7 @@ def restore_file(backup_path, original_path):
         logger.error(f"Failed to restore {original_path}: {e}")
         return False
 
+
 def list_backups(custom_dir=None):
     """
     List all available backups.
@@ -224,6 +234,7 @@ def list_backups(custom_dir=None):
 
     return [d.name for d in backup_dir.iterdir() if d.is_dir()]
 
+
 def _get_possible_extension_paths():
     """
     Get a list of possible extension paths.
@@ -234,17 +245,32 @@ def _get_possible_extension_paths():
     possible_paths = [
         get_vscode_path() / "extensions",  # Standard path
         get_vscode_path(use_insiders=True) / "extensions",  # Insiders path
-        Path(os.environ.get("USERPROFILE", "")) / ".vscode" / "extensions",  # User profile path
+        Path(os.environ.get("USERPROFILE", ""))
+        / ".vscode"
+        / "extensions",  # User profile path
     ]
 
     # Add local installation paths
     if get_platform() == "windows":
-        possible_paths.extend([
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Microsoft VS Code" / "resources" / "app" / "extensions",
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Microsoft VS Code Insiders" / "resources" / "app" / "extensions"
-        ])
+        possible_paths.extend(
+            [
+                Path(os.environ.get("LOCALAPPDATA", ""))
+                / "Programs"
+                / "Microsoft VS Code"
+                / "resources"
+                / "app"
+                / "extensions",
+                Path(os.environ.get("LOCALAPPDATA", ""))
+                / "Programs"
+                / "Microsoft VS Code Insiders"
+                / "resources"
+                / "app"
+                / "extensions",
+            ]
+        )
 
     return possible_paths
+
 
 def _parse_extension_package_json(package_json):
     """
@@ -260,7 +286,7 @@ def _parse_extension_package_json(package_json):
         return None
 
     try:
-        with open(package_json, 'r', encoding='utf-8') as f:
+        with open(package_json, "r", encoding="utf-8") as f:
             data = json.load(f)
             if "name" in data and "publisher" in data:
                 ext_id = f"{data['publisher']}.{data['name']}"
@@ -268,12 +294,13 @@ def _parse_extension_package_json(package_json):
                     "id": ext_id,
                     "name": data.get("displayName", data["name"]),
                     "version": data.get("version", "unknown"),
-                    "path": str(package_json.parent)
+                    "path": str(package_json.parent),
                 }
     except Exception as e:
         logger.error(f"Failed to parse {package_json}: {e}")
 
     return None
+
 
 def get_extension_list():
     """
@@ -306,6 +333,7 @@ def get_extension_list():
         logger.warning("No extensions found in any of the possible directories.")
 
     return extensions
+
 
 def generate_new_machine_id():
     """
