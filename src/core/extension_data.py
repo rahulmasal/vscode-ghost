@@ -9,6 +9,7 @@ from pathlib import Path
 from .utils import (
     get_vscode_path,
     get_extensions_path,
+    get_extension_list,
     backup_file,
     restore_file,
     logger,
@@ -119,6 +120,7 @@ def reset_extension_state_in_db(extension_id):
         logger.warning(f"VSCode state database not found at {db_path}")
         return False
 
+    conn = None
     try:
         # Backup the database first
         backup_file(db_path)
@@ -144,13 +146,18 @@ def reset_extension_state_in_db(extension_id):
         else:
             logger.info(f"No entries found for {extension_id} in state database")
 
-        conn.close()
         return True
     except Exception as e:
         logger.error(
             f"Failed to reset extension state in database for {extension_id}: {e}"
         )
         return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def restore_extension_data(extension_id, backup_id):
@@ -285,6 +292,7 @@ def is_trial_extension(extension_id):
         if db_path.exists():
             import sqlite3
 
+            conn = None
             try:
                 conn = sqlite3.connect(str(db_path))
                 cursor = conn.cursor()
@@ -292,7 +300,6 @@ def is_trial_extension(extension_id):
                     "SELECT key FROM ItemTable WHERE key LIKE ?", (f"%{extension_id}%",)
                 )
                 keys = cursor.fetchall()
-                conn.close()
 
                 for key_row in keys:
                     key = key_row[0].lower()
@@ -300,6 +307,12 @@ def is_trial_extension(extension_id):
                         return True, f"Found trial key in state DB: {key_row[0]}"
             except Exception:
                 pass
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
 
         return False, "No trial indicators found"
 
@@ -352,7 +365,8 @@ def clean_trial_data(extension_id, backup=True):
             get_vscode_path() / "User" / "globalStorage" / "storage.json"
         )
         if storage_json_path.exists():
-            if backup_file(storage_json_path):
+            backup_result = backup_file(storage_json_path)
+            if backup_result[1] is not None:
                 import json
 
                 with open(storage_json_path, "r", encoding="utf-8") as f:

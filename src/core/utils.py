@@ -58,7 +58,10 @@ def get_vscode_path(use_insiders=False):
     code_dir = VSCODE_INSIDERS if use_insiders else VSCODE_STANDARD
 
     if platform_name == "windows":
-        return Path(os.environ.get("APPDATA")) / code_dir
+        appdata = os.environ.get("APPDATA")
+        if not appdata:
+            raise RuntimeError("APPDATA environment variable is not set")
+        return Path(appdata) / code_dir
     elif platform_name == "macos":
         return home / "Library" / "Application Support" / code_dir
     else:  # linux

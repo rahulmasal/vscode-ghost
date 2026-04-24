@@ -75,7 +75,7 @@ class VSCodeResetterGUI:
             else:
                 icon = tk.PhotoImage(file="icon.png")
                 self.root.iconphoto(True, icon)
-        except:
+        except (tk.TclError, OSError):
             pass
 
         # Configure style
@@ -909,7 +909,7 @@ class VSCodeResetterGUI:
             if machine_id_path.exists():
                 from ..core.utils import backup_file
 
-                backup_file(machine_id_path, backup_id, custom_dir)
+                backup_file(machine_id_path, backup_id=backup_id, custom_dir=custom_dir)
 
             # Backup global storage
             backup_global_storage(backup_id)
@@ -1065,7 +1065,9 @@ class VSCodeResetterGUI:
                     if machine_id_path.exists():
                         from ..core.utils import backup_file
 
-                        backup_file(machine_id_path, backup_id, custom_dir)
+                        backup_file(
+                            machine_id_path, backup_id=backup_id, custom_dir=custom_dir
+                        )
 
                     # Backup global storage
                     backup_global_storage(backup_id)
